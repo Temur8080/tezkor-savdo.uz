@@ -770,15 +770,20 @@ class OrderAdmin(BranchScopedAdminMixin, admin.ModelAdmin):
     @admin.action(description='Tanlangan buyurtmani arxivlash')
     def archive_orders(self, request, queryset):
         count = 0
+        employee = getattr(request.user, 'employee', None)
         for order in queryset:
-            order.soft_delete()
+            order.soft_delete(user=employee)
             count += 1
-        self.message_user(request, f"{count} ta buyurtma arxivlandi.")
+        self.message_user(request, f"{count} ta buyurtma arxivlandi, tovarlar omborga qaytarildi.")
 
     @admin.action(description='Tanlangan buyurtmalarni tiklash')
     def restore_orders(self, request, queryset):
-        updated = queryset.update(is_active=True)
-        self.message_user(request, f"{updated} ta buyurtma tiklandi.")
+        employee = getattr(request.user, 'employee', None)
+        updated = 0
+        for order in queryset.filter(is_active=False):
+            order.restore(user=employee)
+            updated += 1
+        self.message_user(request, f"{updated} ta buyurtma tiklandi, tovarlar ombordan chiqarildi.")
 
     def get_actions(self, request):
         actions = super().get_actions(request)

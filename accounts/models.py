@@ -4,7 +4,7 @@ from random import choices
 
 from django.utils import timezone
 
-from django.db import models
+from django.db import models, transaction
 from django.contrib.auth.models import User
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.contenttypes.fields import GenericForeignKey
@@ -901,10 +901,57 @@ class Order(models.Model):
     def __str__(self):
         return f"{self.id} | {self.branch.name}"
 
-    def soft_delete(self):
-        self.is_active = False
-        self.deleted_at = timezone.now()
-        self.save()
+    def soft_delete(self, user=None):
+        """Buyurtmani arxivlaydi va sotilgan tovarlarni omborga qaytaradi."""
+        with transaction.atomic():
+            order = Order.objects.select_for_update().get(pk=self.pk)
+            if not order.is_active:
+                return
+            order._move_stock(sign=1, user=user)
+            self.is_active = order.is_active = False
+            self.deleted_at = order.deleted_at = timezone.now()
+            order.save(update_fields=['is_active', 'deleted_at'])
+
+    def restore(self, user=None):
+        """Arxivdan tiklaydi va tovarlarni ombordan qayta chiqaradi."""
+        with transaction.atomic():
+            order = Order.objects.select_for_update().get(pk=self.pk)
+            if order.is_active:
+                return
+            order._move_stock(sign=-1, user=user)
+            self.is_active = order.is_active = True
+            self.deleted_at = order.deleted_at = None
+            order.save(update_fields=['is_active', 'deleted_at'])
+
+    def _move_stock(self, sign, user=None):
+        """sign=+1 — omborga qaytarish, -1 — ombordan chiqarish. Avval qaytarilganlar hisobga olinadi."""
+        items = OrderItem.objects.filter(order=self).select_related('product')
+        for item in items:
+            if item.product.is_service:
+                continue
+            returned = item.return_items.aggregate(s=models.Sum('quantity'))['s'] or Decimal('0')
+            qty = (item.quantity or Decimal('0')) - returned
+            if qty <= 0:
+                continue
+            inventory, _ = BranchInventory.objects.select_for_update().get_or_create(
+                branch=self.branch, product=item.product, defaults={'quantity': Decimal('0')},
+            )
+            inventory.quantity = (inventory.quantity or Decimal('0')) + sign * qty
+            inventory.save(update_fields=['quantity'])
+            ProductHistory.log(
+                product=item.product,
+                branch=self.branch,
+                event_type=ProductHistory.EVENT_RETURN if sign > 0 else ProductHistory.EVENT_SALE,
+                quantity=sign * qty,
+                quantity_after=inventory.quantity,
+                unit_price=item.unit_price,
+                currency=self.currency,
+                order=self,
+                user=user,
+                note=(f'Buyurtma #{self.pk} o‘chirildi — omborga qaytarildi' if sign > 0
+                      else f'Buyurtma #{self.pk} tiklandi — ombordan chiqarildi'),
+                also_depleted=sign < 0,
+            )
 
     @property
     def shop_amount(self):

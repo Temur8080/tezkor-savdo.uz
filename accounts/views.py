@@ -795,9 +795,9 @@ class salesUpdateView(PortalCapRequiredMixin, UpdateView):
 def delete_order(request, pk):
     order = get_object_or_404(Order, pk=pk)
 
-    order.soft_delete()
+    order.soft_delete(user=getattr(request.user, 'employee', None))
 
-    messages.success(request, f"Buyurtma{order.id} arxivlandi")
+    messages.success(request, f"Buyurtma #{order.id} arxivlandi, tovarlar omborga qaytarildi")
 
     return redirect('sales_display')
 

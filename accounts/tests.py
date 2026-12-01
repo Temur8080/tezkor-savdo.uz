@@ -377,3 +377,50 @@ class ServiceExcludedFromDebtTests(TestCase):
         debt.refresh_from_db()
         self.assertEqual(debt.original_amount, Decimal('500000.00'))
         self.assertEqual(debt.remaining_balance, Decimal('500000.00'))
+
+
+class OrderDeleteRestocksTests(TestCase):
+    """Buyurtma o‘chirilganda tovar omborga qaytadi, tiklanganda qayta chiqadi."""
+
+    def setUp(self):
+        self.user = User.objects.create_superuser('boss', password='x')
+        self.branch = Branch.objects.create(name='Asosiy')
+        self.emp = Employee.objects.create(user=self.user, branch=self.branch, name='Boss', role='Manager')
+        supplier = Supplier.objects.create(name='Test', contract_expiration=date(2030, 1, 1))
+        self.goods = Product.objects.create(
+            supplier=supplier, product_name='Kamera', barcode='D-1',
+            base_price=Decimal('100'), cost_price=Decimal('10'),
+        )
+        self.service = Product.objects.create(
+            supplier=supplier, product_name='Ornatish', barcode='D-2',
+            base_price=Decimal('50'), cost_price=Decimal('0'), is_service=True,
+        )
+        self.inv = BranchInventory.objects.create(branch=self.branch, product=self.goods, quantity=2)
+        self.order = Order.objects.create(
+            branch=self.branch, employee=self.emp, total_amount=Decimal('350'),
+            payment_method='CASH', order_status='Completed',
+        )
+        OrderItem.objects.create(order=self.order, product=self.goods, quantity=3,
+                                 unit_price=Decimal('100'), cost_price=Decimal('10'))
+        OrderItem.objects.create(order=self.order, product=self.service, quantity=1,
+                                 unit_price=Decimal('50'), cost_price=Decimal('0'))
+
+    def test_delete_returns_stock_once_and_restore_takes_it_back(self):
+        self.client.force_login(self.user)
+        self.client.post(reverse('delete_order', args=[self.order.pk]))
+        self.inv.refresh_from_db()
+        self.order.refresh_from_db()
+        self.assertFalse(self.order.is_active)
+        self.assertEqual(self.inv.quantity, Decimal('5'))
+        self.assertFalse(BranchInventory.objects.filter(product=self.service).exists())
+
+        # Ikkinchi marta o‘chirish qoldiqni ikki marta qaytarmaydi
+        self.order.soft_delete()
+        self.inv.refresh_from_db()
+        self.assertEqual(self.inv.quantity, Decimal('5'))
+
+        self.order.restore()
+        self.inv.refresh_from_db()
+        self.order.refresh_from_db()
+        self.assertTrue(self.order.is_active)
+        self.assertEqual(self.inv.quantity, Decimal('2'))
