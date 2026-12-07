@@ -2478,8 +2478,8 @@ def inventory_lookup(request):
             'barcode': barcode,
             'branch_id': branch.id,
             'branch_name': branch.name,
-            'message': 'Katalogda yo‘q — yangi mahsulot sifatida kiriting',
-        }, status=404)
+            'message': 'Yangi mahsulot — ma’lumotlarni to‘ldirib saqlang',
+        })
 
     return JsonResponse(_product_payload(product, branch))
 

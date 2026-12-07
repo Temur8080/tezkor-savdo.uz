@@ -196,7 +196,7 @@
         modeBadge.className = 'px-2 py-1 text-xs font-semibold text-purple-800 bg-purple-100 rounded-full'
         lowStockBadge.classList.add('hidden')
         newItemBadge.classList.remove('hidden')
-        newItemBadge.textContent = 'Katalogda yo‘q'
+        newItemBadge.textContent = 'Yangi'
 
         productNameInput.value = ''
         costPriceInput.value = ''
@@ -378,10 +378,10 @@
             const response = await fetch(url, { credentials: 'same-origin' })
             const data = await response.json()
 
-            if (response.status === 404 && data.barcode) {
+            if (data.exists === false && data.barcode) {
                 showNewProductForm(data.barcode)
-                setStatus(data.message || 'Yangi mahsulot — ma’lumotlarni to‘ldiring', 'info')
-                playTone(false)
+                setStatus(data.message || 'Yangi mahsulot — ma’lumotlarni to‘ldirib saqlang', 'info')
+                productNameInput.focus()
                 return
             }
 
