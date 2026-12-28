@@ -734,6 +734,9 @@ class ProductHistory(models.Model):
     EVENT_ADJUST = 'adjust'
     EVENT_PRICE_CHANGE = 'price_change'
     EVENT_DEPLETED = 'depleted'
+    # Bron ushlash / qaytarish (choices'ga kiritilmagan — migratsiyasiz; shablon o‘zi ko‘rsatadi)
+    EVENT_RESERVE = 'reserve'
+    EVENT_UNRESERVE = 'unreserve'
     EVENT_CHOICES = (
         (EVENT_STOCK_IN, 'Ombor kirimi'),
         (EVENT_STOCK_UNDO, 'Kirim bekor'),

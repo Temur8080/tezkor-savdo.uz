@@ -134,6 +134,10 @@
                             <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-800">Kamayish</span>
                             {% elif h.event_type == 'price_change' %}
                             <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-orange-100 text-orange-800">Narx</span>
+                            {% elif h.event_type == 'reserve' %}
+                            <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">Bron</span>
+                            {% elif h.event_type == 'unreserve' %}
+                            <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-50 text-yellow-700">Bron qaytdi</span>
                             {% elif h.event_type == 'depleted' %}
                             <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800">Tugagan</span>
                             {% else %}

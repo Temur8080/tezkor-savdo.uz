@@ -2942,6 +2942,8 @@ def checkout_cash(request):
                         'use_quote': True,
                     }, status=403)
 
+                _consume_cart_reservation(data, branch, employee)
+
                 name = (customer_data.get('name') or '').strip()
                 phone_raw = (customer_data.get('phone') or '').strip()
                 phone, _phone_digits = _normalize_customer_phone(phone_raw)
@@ -3236,6 +3238,7 @@ def checkout_quote(request):
         if emp is None or emp.role != ROLE_CONSULTANT:
             return JsonResponse({'success': False, 'message': 'Faqat maslahatchi buyurtma yuboradi.'}, status=403)
         branch = emp.branch
+        _consume_cart_reservation(data, branch, emp, note_suffix='buyurtmaga o‘tdi')
         name = (customer_data.get('name') or '').strip()
         phone_raw = (customer_data.get('phone') or '').strip()
         phone, _phone_digits = _normalize_customer_phone(phone_raw)
@@ -3359,17 +3362,60 @@ def checkout_quote(request):
         return JsonResponse({'success': False, 'message': str(e)}, status=400)
 
 
-def _release_reservation_stock(reservation):
+def _release_reservation_stock(reservation, user=None, note=''):
+    """Bron ushlab turgan qoldiqni omborga qaytaradi va tarixga yozadi."""
     if not reservation.stock_held or reservation.status != 'Active':
         return
+    note = note or f'Bron #{reservation.id} — qoldiq qaytarildi'
     for item in reservation.items.select_related('product'):
-        inv = BranchInventory.objects.filter(
+        if item.product.is_service:
+            continue
+        inv = BranchInventory.objects.select_for_update().filter(
             branch=reservation.branch, product=item.product
         ).first()
-        if inv and not item.product.is_service:
-            inv.quantity = (inv.quantity or Decimal('0')) + (item.quantity or Decimal('0'))
-            inv.save(update_fields=['quantity'])
+        if not inv:
+            continue
+        qty = Decimal(item.quantity or 0)
+        inv.quantity = (inv.quantity or Decimal('0')) + qty
+        inv.save(update_fields=['quantity'])
+        ProductHistory.log(
+            product=item.product,
+            branch=reservation.branch,
+            event_type=ProductHistory.EVENT_UNRESERVE,
+            quantity=qty,
+            quantity_after=inv.quantity,
+            unit_price=item.unit_price,
+            currency=reservation.currency,
+            user=user,
+            note=note,
+        )
     reservation.stock_held = False
+
+
+def _consume_cart_reservation(data, branch, employee, note_suffix='sotuvga o‘tdi'):
+    """Savat bron'dan ochilgan bo‘lsa: bron qoldig‘ini qaytarib, bronni yopadi.
+
+    Faqat sotuv/buyurtma yaratilayotgan tranzaksiya ichida chaqiriladi — xato bo‘lsa
+    hammasi birga orqaga qaytadi. Savat bo‘shatilsa yoki sotilmasa, bron faol qoladi.
+    """
+    raw = data.get('reservationId') or data.get('reservation_id')
+    try:
+        rid = int(raw)
+    except (TypeError, ValueError):
+        return None
+    reservation = (
+        ProductReservation.objects.select_for_update()
+        .filter(pk=rid, status='Active', branch=branch)
+        .first()
+    )
+    if reservation is None:
+        return None
+    _release_reservation_stock(
+        reservation, user=employee, note=f'Bron #{reservation.id} {note_suffix}'
+    )
+    reservation.status = 'Completed'
+    reservation.save(update_fields=['status', 'stock_held', 'updated_at'])
+    return reservation
 
 
 @login_required(login_url='login')
@@ -3391,6 +3437,7 @@ def checkout_reserve(request):
         if employee is None:
             return JsonResponse({'success': False, 'message': 'Faol xodim profili kerak'}, status=403)
         branch = employee.branch
+        _consume_cart_reservation(data, branch, employee, note_suffix='qayta bronlandi')
 
         currency = (data.get('currency') or 'UZS').upper()
         if currency not in ('UZS', 'USD'):
@@ -3478,6 +3525,17 @@ def checkout_reserve(request):
             if inventory is not None:
                 inventory.quantity -= qty
                 inventory.save(update_fields=['quantity'])
+                ProductHistory.log(
+                    product=product,
+                    branch=branch,
+                    event_type=ProductHistory.EVENT_RESERVE,
+                    quantity=-Decimal(qty),
+                    quantity_after=inventory.quantity,
+                    unit_price=unit_price,
+                    currency=currency,
+                    user=employee,
+                    note=f'Bron #{reservation.id} — {customer_name}',
+                )
 
         return JsonResponse({
             'success': True,
@@ -3528,7 +3586,8 @@ def reservations_active_api(request):
 @login_required(login_url='login')
 @transaction.atomic
 def reservation_to_cart(request, pk):
-    """Release held stock and return cart lines so POS can open this bron."""
+    """Bron qatorlarini POS savatiga qaytaradi. Qoldiq ushlangan holda qoladi —
+    bron faqat sotuv yakunlanganda yopiladi (_consume_cart_reservation)."""
     if request.method != 'POST':
         return JsonResponse({'success': False, 'message': 'POST kerak'}, status=405)
 
@@ -3562,12 +3621,9 @@ def reservation_to_cart(request, pk):
             'qty': held_qty,
             'img': product.image.url if product.image else '',
             'stock': None if product.is_service else avail,
+            'reservedQty': held_qty if (reservation.stock_held and not product.is_service) else 0,
             'isService': product.is_service,
         })
-
-    _release_reservation_stock(reservation)
-    reservation.status = 'Completed'
-    reservation.save(update_fields=['status', 'stock_held', 'updated_at'])
 
     return JsonResponse({
         'success': True,
@@ -3664,7 +3720,9 @@ def reservation_cancel(request, pk):
         messages.error(request, msg)
         return redirect('reservations_list')
 
-    _release_reservation_stock(reservation)
+    _release_reservation_stock(
+        reservation, user=emp, note=f'Bron #{reservation.id} bekor qilindi'
+    )
     reservation.status = 'Cancelled'
     reservation.save(update_fields=['status', 'stock_held', 'updated_at'])
 

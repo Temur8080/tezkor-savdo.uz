@@ -71,6 +71,20 @@ function stockLimitMessage(stock, unit) {
     return `Omborda faqat ${formatQty(stock, u)} ${u} bor`
 }
 
+// Savat bron'dan ochilgan bo‘lsa, bron ID shu yerda saqlanadi. Bron faqat sotuv
+// yakunlanganda serverda yopiladi; savat bo‘shasa — bog‘lanish uziladi, bron faol qoladi.
+function getCartReservationId() {
+    if (typeof cartKey === 'undefined') return null
+    const n = parseInt(localStorage.getItem(cartKey + '_reservation'), 10)
+    return Number.isFinite(n) && n > 0 ? n : null
+}
+
+function setCartReservationId(id) {
+    if (typeof cartKey === 'undefined') return
+    if (id) localStorage.setItem(cartKey + '_reservation', String(id))
+    else localStorage.removeItem(cartKey + '_reservation')
+}
+
 function syncCartStockFromGrid() {
     if (!Array.isArray(cart) || !cart.length) return
     const grid = document.getElementById('inventory-grid')
@@ -79,8 +93,10 @@ function syncCartStockFromGrid() {
     cart.forEach((item) => {
         const card = grid.querySelector(`.product-card[data-id="${item.id}"]`)
         if (!card) return
-        const stock = parseStockLimit(card.getAttribute('data-stock'))
-        if (stock === null) return
+        const gridStock = parseStockLimit(card.getAttribute('data-stock'))
+        if (gridStock === null) return
+        // Bron ushlab turgan miqdor shu savat uchun mavjud hisoblanadi
+        const stock = gridStock + (getCartReservationId() ? (parseInt(item.reservedQty, 10) || 0) : 0)
         if (parseStockLimit(item.stock) !== stock) {
             item.stock = stock
             changed = true
@@ -202,6 +218,7 @@ function setMobileCartOpen(open) {
 }
 
 function renderCart(){
+    if (!cart.length) setCartReservationId(null)
     const cartContainer = document.getElementById('cart-items')
     const totalContainer = document.getElementById('total-container')
 
@@ -507,6 +524,7 @@ function holdCurrentOrder() {
         id: Date.now(),
         label: (label || '').trim() || ('Mijoz ' + (heldOrders.length + 1)),
         cart: JSON.parse(JSON.stringify(cart)),
+        reservationId: getCartReservationId(),
         createdAt: new Date().toISOString(),
     }
 
@@ -555,6 +573,7 @@ async function reserveCurrentOrder() {
                 customerName,
                 phone,
                 currency: getCartCurrency(),
+                reservationId: getCartReservationId(),
             }),
         })
         const data = await response.json().catch(() => ({}))
@@ -655,9 +674,11 @@ async function openReservationToCart(reservationId) {
             qty: parseInt(item.qty, 10) || 1,
             img: item.img || '',
             stock: item.isService ? null : (parseInt(item.stock, 10) || (parseInt(item.qty, 10) || 1)),
+            reservedQty: parseInt(item.reservedQty, 10) || 0,
             isService: !!item.isService,
         }))
         localStorage.setItem(cartKey, JSON.stringify(cart))
+        setCartReservationId(data.reservation_id)
         checkoutCurrency = getCartCurrency()
         renderCart()
         toggleReservedOrdersDropdown(false)
@@ -734,6 +755,7 @@ function restoreHeldOrder(heldId) {
                 id: Date.now(),
                 label: 'Vaqtinchalik savat',
                 cart: JSON.parse(JSON.stringify(cart)),
+                reservationId: getCartReservationId(),
                 createdAt: new Date().toISOString(),
             })
         }
@@ -741,6 +763,7 @@ function restoreHeldOrder(heldId) {
 
     cart = JSON.parse(JSON.stringify(held.cart || []))
     cart.forEach((item) => { item.currency = normalizeCurrency(item.currency) })
+    setCartReservationId(held.reservationId || null)
     heldOrders = heldOrders.filter((h) => String(h.id) !== String(heldId))
     saveHeldOrders()
     localStorage.setItem(cartKey, JSON.stringify(cart))
@@ -1902,10 +1925,12 @@ async function submitQuoteOrder(paymentCart, totalAmount, customerData) {
                 customerData: customerData,
                 currency: payCurrency,
                 secretCode: getActiveSecretCode(),
+                reservationId: getCartReservationId(),
             }),
         })
         const data = await response.json()
         if (data.success) {
+            setCartReservationId(null)
             removePaidCurrencyFromCart(payCurrency)
             renderCart()
             closeCheckoutModal()
@@ -1943,12 +1968,14 @@ async function processCashPayment(paymentCart, totalAmount, cashReceived, change
                 paymentMethod: 'CASH',
                 currency: payCurrency,
                 secretCode: getActiveSecretCode(),
+                reservationId: getCartReservationId(),
             })
         })
 
         const data = await response.json()
 
         if (data.success) {
+            setCartReservationId(null)
             removePaidCurrencyFromCart(payCurrency)
             renderCart()
             closeCheckoutModal()
