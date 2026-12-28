@@ -22,6 +22,14 @@
                 {{ myFilter.form.order_date }}
             </div>
 
+            <div class="flex flex-col">
+                <label class="text-xs font-semibold text-gray-600 mb-1" for="{{ myFilter.form.product_q.id_for_label }}">Mahsulot</label>
+                {{ myFilter.form.product_q }}
+                <datalist id="sales-product-options">
+                    {% for name, barcode in sales_product_options %}<option value="{{ name }} | {{ barcode }}"></option>{% endfor %}
+                </datalist>
+            </div>
+
             {% if is_manager %}
             <div class="flex flex-col">
                 <label class="text-xs font-semibold text-gray-600 mb-1">Filial</label>

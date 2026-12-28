@@ -1,7 +1,7 @@
 from django import forms
 import django_filters
 from .models import *
-from django.db.models import F
+from django.db.models import F, Q
 
 
 def product_category_choices():
@@ -86,6 +86,27 @@ class salesFilter(django_filters.FilterSet):
             'class': 'px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white',
         })
     )
+
+    # Mahsulot nomi yoki shtrix-kodi bo‘yicha (datalist orqali tanlash yoki yozish)
+    product_q = django_filters.CharFilter(method='filter_product', label='Mahsulot', widget=forms.TextInput(attrs={
+        'class': 'px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none w-full sm:w-56',
+        'placeholder': 'Mahsulot nomi yoki shtrix-kod...',
+        'list': 'sales-product-options',
+        'autocomplete': 'off',
+    }))
+
+    def filter_product(self, queryset, name, value):
+        value = (value or '').strip()
+        if not value:
+            return queryset
+        # Datalist variantlari "Nomi | shtrixkod" ko‘rinishida — shtrixkod qismini ajratamiz
+        if ' | ' in value:
+            barcode = value.rsplit(' | ', 1)[1].strip()
+            if barcode:
+                return queryset.filter(product__barcode=barcode)
+        return queryset.filter(
+            Q(product__product_name__icontains=value) | Q(product__barcode__icontains=value)
+        )
 
     class Meta:
         model = Order

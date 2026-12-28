@@ -1754,6 +1754,12 @@ def salesDisplay(request):
 
     myFilter = salesFilter(request.GET, queryset=queryset)
     filtered_items = myFilter.qs.order_by('-order__order_date', '-order_id', '-id')
+    # Mahsulot filtri uchun takliflar: faqat shu foydalanuvchi ko‘radigan sotuvlardagi mahsulotlar
+    sales_product_options = (
+        Product.objects.filter(id__in=queryset.values('product_id'))
+        .order_by('product_name')
+        .values_list('product_name', 'barcode')[:1000]
+    )
     debt_order_count = debt_base.exclude(status='Paid').values('order_id').distinct().count()
     cash_sales = cash_base.count()
     usd_rate = AppSettings.get_solo().usd_to_uzs
@@ -1781,6 +1787,7 @@ def salesDisplay(request):
         'cash_sales': cash_sales,
         'sales_agent_stats': sales_agent_stats,
         'per_page': per_page,
+        'sales_product_options': sales_product_options,
     })
 
 @login_required(login_url='login')
